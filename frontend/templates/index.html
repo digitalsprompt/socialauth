@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Social App</title>
+
+  <style>
+    body {
+      font-family: Arial, sans-serif;
+      max-width: 1100px;
+      margin: auto;
+      padding: 20px;
+      background: #f7f4ef;
+    }
+
+    .top-grid,
+    #posts {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 14px;
+    }
+
+    .section-box,
+    .card {
+      background: #fff;
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 14px;
+      box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+    }
+
+    .section-box h2,
+    .card h3 {
+      margin-top: 0;
+      margin-bottom: 10px;
+      font-size: 18px;
+    }
+
+    input {
+      display: block;
+      margin: 5px 0;
+      padding: 8px;
+      width: 100%;
+      box-sizing: border-box;
+      border: 1px solid #ccc;
+      border-radius: 6px;
+    }
+    button {
+      margin: 5px 0;
+      padding: 8px;
+      background: #be5b2d;
+      color: white;
+      border: none;
+      cursor: pointer;
+    }
+    button:hover {
+      opacity: 0.8;
+    }
+
+    .action-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      margin-top: 8px;
+    }
+
+    .muted {
+      color: #666;
+      font-size: 14px;
+    }
+
+    #posts {
+      margin-top: 16px;
+    }
+  </style>
+</head>
+
+<body>
+
+<p id="authGreeting">
+  {% if user.is_authenticated %}
+  Hello {{ user.username }}
+  {% else %}
+  Hello Guest
+  {% endif %}
+</p>
+
+<div class="top-grid">
+  <div class="section-box">
+    <h2>Signup</h2>
+    <input id="signupUsername" placeholder="Username">
+    <input id="signupEmail" placeholder="Email">
+    <input id="signupPassword" type="password" placeholder="Password">
+    <button onclick="signup()">Signup</button>
+  </div>
+
+  <div class="section-box">
+    <h2>Login</h2>
+    <input id="loginUsername" placeholder="Username">
+    <input id="loginPassword" type="password" placeholder="Password">
+    <div class="action-row">
+      <button onclick="login()">Login</button>
+      <button onclick="logout()">Logout</button>
+    </div>
+  </div>
+
+  <div class="section-box">
+    <h2>Create Post</h2>
+    <input id="content" placeholder="Post content">
+    <input id="location" placeholder="Location">
+    <button onclick="createPost()">Create</button>
+  </div>
+
+  <div class="section-box">
+    <h2>Filter</h2>
+    <input id="filterLocation" placeholder="Location">
+    <button onclick="getPosts()">Load Posts</button>
+  </div>
+</div>
+
+<h2>Posts</h2>
+<div id="posts">No posts yet</div>
+
+<script>
+let token = localStorage.getItem("token");
+let loggedInUsername = localStorage.getItem("username");
+
+function updateGreeting() {
+  const greeting = document.getElementById("authGreeting");
+
+  if (loggedInUsername) {
+    greeting.textContent = `Hello ${loggedInUsername}`;
+    return;
+  }
+
+  greeting.textContent = "Hello Guest";
+}
+
+// SIGNUP
+function signup() {
+  const username = document.getElementById("signupUsername").value;
+  const email = document.getElementById("signupEmail").value;
+  const password = document.getElementById("signupPassword").value;
+
+  fetch(`/signup/`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ username, email, password })
+  })
+  .then(res => res.json())
+  .then(data => alert(JSON.stringify(data)))
+  .catch(() => alert("Error signing up"));
+}
+
+// LOGIN
+function login() {
+  const username = document.getElementById("loginUsername").value;
+  const password = document.getElementById("loginPassword").value;
+
+  fetch(`/login/`, {
+    method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({ username, password })
+  })
+  .then(res => {
+    if (!res.ok) throw new Error("Invalid credentials");
+    return res.json();
+  })
+  .then(data => {
+    if (!data.access) {
+      alert("Login failed");
+      return;
+    }
+
+    token = data.access;
+    loggedInUsername = username;
+    localStorage.setItem("token", token);
+    localStorage.setItem("username", username);
+    updateGreeting();
+
+    alert("Logged in!");
+    getPosts();
+  })
+  .catch(() => alert("Login failed"));
+}
+
+// LOGOUT
+function logout() {
+  localStorage.removeItem("token");
+  localStorage.removeItem("username");
+  token = null;
+  loggedInUsername = null;
+  updateGreeting();
+  alert("Logged out");
+}
+
+// CREATE POST
+function createPost() {
+  if (!token) return alert("Login first");
+
+  const contentInput = document.getElementById("content");
+  const locationInput = document.getElementById("location");
+
+  if (!contentInput.value.trim() || !locationInput.value.trim()) {
+    alert("Content and location are required");
+    return;
+  }
+
+  fetch(`/posts/create/`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify({
+      content: contentInput.value,
+      location: locationInput.value
+    })
+  })
+  .then(res => res.json())
+  .then(data => {
+    if (data.id) {
+      contentInput.value = "";
+      locationInput.value = "";
+      getPosts();
+    } else {
+      alert(JSON.stringify(data));
+    }
+  })
+  .catch(() => alert("Error creating post"));
+}
+
+// GET POSTS
+function getPosts() {
+  if (!token) return alert("Login first");
+
+  const filterInput = document.getElementById("filterLocation");
+  const postsDiv = document.getElementById("posts");
+
+  let url = `/posts/`;
+  if (filterInput.value) {
+    url += `?location=${filterInput.value}`;
+  }
+
+  postsDiv.innerHTML = "Loading...";
+
+  fetch(url, {
+    headers: {"Authorization": "Bearer " + token}
+  })
+  .then(res => res.json())
+  .then(data => {
+    const list = data.results || data;
+    postsDiv.innerHTML = "";
+
+    if (list.length === 0) {
+      postsDiv.innerHTML = "No posts found";
+      return;
+    }
+
+    list.forEach(p => {
+      postsDiv.innerHTML += `
+        <div class="card">
+          <h3>${p.location}</h3>
+          <p>${p.content}</p>
+          <p class="muted">Likes: ${p.likes_count}</p>
+          <div class="action-row">
+            <button onclick="likePost(${p.id})">
+              ${p.liked ? "Unlike" : "Like"}
+            </button>
+            <button onclick="editPost(${p.id}, \`${p.content}\`, \`${p.location}\`)">
+              Edit
+            </button>
+          </div>
+        </div>
+      `;
+    });
+  })
+  .catch(() => {
+    postsDiv.innerHTML = "Error loading posts";
+  });
+}
+
+// LIKE
+function likePost(id) {
+  if (!token) return alert("Login first");
+
+  fetch(`/posts/like/${id}/`, {
+    method: "POST",
+    headers: {"Authorization": "Bearer " + token}
+  })
+  .then(() => getPosts())
+  .catch(() => alert("Error liking post"));
+}
+
+// EDIT
+function editPost(id, oldContent, oldLocation) {
+  const newContent = prompt("Edit content:", oldContent);
+  const newLocation = prompt("Edit location:", oldLocation);
+
+  if (!newContent || !newLocation) {
+    alert("Fields cannot be empty");
+    return;
+  }
+
+  fetch(`/posts/update/${id}/`, {
+    method: "PUT",
+    headers: {
+      "Content-Type": "application/json",
+      "Authorization": "Bearer " + token
+    },
+    body: JSON.stringify({
+      content: newContent,
+      location: newLocation
+    })
+  })
+  .then(res => res.json())
+  .then(() => {
+    alert("Post updated!");
+    getPosts();
+  })
+  .catch(() => alert("Error updating post"));
+}
+
+updateGreeting();
+</script>
+
+</body>
+</html>
