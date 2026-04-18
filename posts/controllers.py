@@ -1,95 +1,116 @@
+from django.shortcuts import get_object_or_404
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
-from django.shortcuts import get_object_or_404
+
 from .models import Post
-from .serializers import PostSerializer
-from .services import create_post, toggle_like
 from .pagination import CustomPagination
-
-# create post
-@api_view(['POST'])
-@permission_classes([IsAuthenticated])
-def create_post_view(request):
-    serializer = PostSerializer(data=request.data, context={'request': request})
-
-    if serializer.is_valid():
-        post = create_post(request.user, serializer.validated_data)
-        return Response(
-            PostSerializer(post, context={'request': request}).data,
-            status=201
-        )
-
-    return Response(serializer.errors, status=400)
+from .serializers import PostSerializer
+from .services import add_like, create_post, remove_like
 
 
-# get post
-@api_view(['GET'])
-@permission_classes([IsAuthenticated])
-def get_posts(request):
-    location = request.GET.get('location')
-
-    queryset = Post.objects.all().order_by('-created_at')
-
-    if location:
-        queryset = queryset.filter(location__iexact=location)
-
-    paginator = CustomPagination()
-    paginated_queryset = paginator.paginate_queryset(queryset, request)
-
-    serializer = PostSerializer(
-        paginated_queryset,
-        many=True,
-        context={'request': request}
+def validation_error_response(serializer):
+    return Response(
+        {"error": "Validation failed.", "details": serializer.errors},
+        status=400,
     )
 
-    return paginator.get_paginated_response(serializer.data)
 
-
-# like and unlike
-@api_view(['POST'])
+@api_view(["GET", "POST"])
 @permission_classes([IsAuthenticated])
-def like_post(request, post_id):
+def posts_collection(request):
+    if request.method == "GET":
+        location = request.GET.get("location")
+
+        queryset = Post.objects.all().order_by("-created_at")
+
+        if location:
+            cleaned_location = location.strip()
+            if len(cleaned_location) < 2:
+                return Response(
+                    {"error": "Location filter must be at least 2 characters long."},
+                    status=400,
+                )
+            queryset = queryset.filter(location__iexact=cleaned_location)
+
+        paginator = CustomPagination()
+        paginated_queryset = paginator.paginate_queryset(queryset, request)
+
+        serializer = PostSerializer(
+            paginated_queryset,
+            many=True,
+            context={"request": request},
+        )
+
+        return paginator.get_paginated_response(serializer.data)
+
+    serializer = PostSerializer(data=request.data, context={"request": request})
+
+    if not serializer.is_valid():
+        return validation_error_response(serializer)
+
+    post = create_post(request.user, serializer.validated_data)
+    return Response(
+        PostSerializer(post, context={"request": request}).data,
+        status=201,
+    )
+
+
+@api_view(["GET", "PUT", "DELETE"])
+@permission_classes([IsAuthenticated])
+def post_detail(request, post_id):
     post = get_object_or_404(Post, id=post_id)
 
-    liked = toggle_like(request.user, post)
-
-    return Response({
-        "liked": liked,
-        "likes_count": post.like_set.count()
-    })
-
-
-# delete post
-@api_view(['DELETE'])
-@permission_classes([IsAuthenticated])
-def delete_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
+    if request.method == "GET":
+        return Response(PostSerializer(post, context={"request": request}).data)
 
     if post.user != request.user:
-        return Response({"error": "Unauthorized"}, status=403)
+        message = "You can only edit your own posts."
+        if request.method == "DELETE":
+            message = "You can only delete your own posts."
+        return Response({"error": message}, status=403)
 
-    post.delete()
-    return Response({"message": "Deleted"}, status=200)
-
-# update post
-@api_view(['PUT'])
-@permission_classes([IsAuthenticated])
-def update_post(request, post_id):
-    post = get_object_or_404(Post, id=post_id)
-
-    if post.user != request.user:
-        return Response({"error": "Unauthorized"}, status=403)
+    if request.method == "DELETE":
+        post.delete()
+        return Response(status=204)
 
     serializer = PostSerializer(
         post,
         data=request.data,
         partial=True,
-        context={'request': request}
+        context={"request": request},
     )
 
-    if serializer.is_valid():
-        serializer.save()
-        return Response(serializer.data)
+    if not serializer.is_valid():
+        return validation_error_response(serializer)
 
-    return Response(serializer.errors, status=400)
+    serializer.save()
+    return Response(serializer.data)
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([IsAuthenticated])
+def post_like_detail(request, post_id):
+    post = get_object_or_404(Post, id=post_id)
+
+    if request.method == "POST":
+        _, created = add_like(request.user, post)
+        status_code = 201 if created else 200
+        return Response(
+            {
+                "liked": True,
+                "likes_count": post.like_set.count(),
+            },
+            status=status_code,
+        )
+
+    removed = remove_like(request.user, post)
+    if not removed:
+        return Response({"error": "You have not liked this post."}, status=404)
+
+    return Response(
+        {
+            "liked": False,
+            "likes_count": post.like_set.count(),
+        }
+    )

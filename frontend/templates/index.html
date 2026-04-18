@@ -205,7 +205,7 @@ function createPost() {
     return;
   }
 
-  fetch(`/posts/create/`, {
+  fetch(`/posts/`, {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -269,6 +269,9 @@ function getPosts() {
             <button onclick="editPost(${p.id}, \`${p.content}\`, \`${p.location}\`)">
               Edit
             </button>
+            <button onclick="deletePost(${p.id})">
+              Delete
+            </button>
           </div>
         </div>
       `;
@@ -283,7 +286,7 @@ function getPosts() {
 function likePost(id) {
   if (!token) return alert("Login first");
 
-  fetch(`/posts/like/${id}/`, {
+  fetch(`/posts/${id}/likes/`, {
     method: "POST",
     headers: {"Authorization": "Bearer " + token}
   })
@@ -301,7 +304,7 @@ function editPost(id, oldContent, oldLocation) {
     return;
   }
 
-  fetch(`/posts/update/${id}/`, {
+  fetch(`/posts/${id}/`, {
     method: "PUT",
     headers: {
       "Content-Type": "application/json",
@@ -318,6 +321,28 @@ function editPost(id, oldContent, oldLocation) {
     getPosts();
   })
   .catch(() => alert("Error updating post"));
+}
+
+// DELETE
+function deletePost(id) {
+  if (!token) return alert("Login first");
+  if (!confirm("Delete this post?")) return;
+
+  fetch(`/posts/${id}/`, {
+    method: "DELETE",
+    headers: { "Authorization": "Bearer " + token }
+  })
+    .then(res => {
+      if (res.status === 204) {
+        alert("Post deleted");
+        getPosts();
+      } else if (res.status === 403) {
+        return res.json().then(data => alert(data.error || "Forbidden"));
+      } else {
+        return res.json().then(data => alert(JSON.stringify(data)));
+      }
+    })
+    .catch(() => alert("Error deleting post"));
 }
 
 updateGreeting();
